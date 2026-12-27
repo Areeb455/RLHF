@@ -10,6 +10,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from core.checkpoint import load_checkpoint_safely
 from core.hardware import get_device_strategy
 from training.m1_bigram.tokenizer import CharTokenizer
 from training.m1_transformer.model import MiniGPT
@@ -30,7 +31,7 @@ def generate_text(
     if not ckpt_file.exists():
         raise FileNotFoundError(f"Checkpoint not found at {ckpt_file}. Run train.py first.")
 
-    checkpoint = torch.load(ckpt_file, map_location=device, weights_only=False)
+    checkpoint = load_checkpoint_safely(ckpt_file, map_location=device)
     config = checkpoint["config"]
     vocab = checkpoint["vocab"]
 

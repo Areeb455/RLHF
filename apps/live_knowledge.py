@@ -49,7 +49,12 @@ class LiveKnowledgeService:
             for line in corpus_file:
                 if not line.strip():
                     continue
-                item = json.loads(line)
+                try:
+                    item = json.loads(line)
+                    item["url"], item["text"], item["sha256_hash"]
+                except (json.JSONDecodeError, KeyError, TypeError) as exc:
+                    logger.warning(f"Skipping unreadable corpus record: {exc!r}")
+                    continue
                 document = RetrievalDocument(
                     doc_id=item["sha256_hash"],
                     text=item["text"],

@@ -236,11 +236,12 @@ class ContinualLearningOrchestrator:
             {"doc_id": e.doc_id, "text": e.text, "url": e.url, "score": e.score}
             for e in evidence
         ]
-        self.semantic_cache.put(
-            query=clean_query,
-            response=response,
-            metadata={"evidence": evidence_dicts},
-        )
+        if evidence:  # a "no evidence" answer must not outlive a failed search
+            self.semantic_cache.put(
+                query=clean_query,
+                response=response,
+                metadata={"evidence": evidence_dicts},
+            )
 
         # Step 5: Non-blocking asynchronous event emission for request coalescing
         self.coalescer.add_query(clean_query)
@@ -448,6 +449,10 @@ class ContinualLearningOrchestrator:
             # ALERT_DRIFT or unknown: retain current active model
             logger.info(f"ContinualLearningOrchestrator: {decision} -> Holding candidate; retaining current active model.")
             status = "REJECTED"
+
+        if status == "REJECTED":
+            # Otherwise POST /models/promote could still deploy the model the gate refused
+            self.candidate_model = None
 
         return {
             "status": status,

@@ -78,7 +78,8 @@ class ChatMLFormatter:
         """Serialize a full conversational trajectory into a canonical ChatML string."""
         formatted_turns = []
         for msg in messages:
-            clean_content = msg.content.strip()
+            # Scraped text must not be able to open or close a chat turn
+            clean_content = re.sub(r"<\|im_(?:start|end)\|>", "", msg.content).strip()
             turn_str = f"{cls.START_TAG}{msg.role}\n{clean_content}{cls.END_TAG}\n"
             formatted_turns.append(turn_str)
         return "".join(formatted_turns)

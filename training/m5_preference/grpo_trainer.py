@@ -10,6 +10,8 @@ import torch
 import torch.nn as nn
 from loguru import logger
 
+from core.checkpoint import load_checkpoint_safely
+
 from training.m1_transformer.model import MiniGPT
 from training.m5_preference.grpo_loss import GRPOLoss, compute_group_advantages
 from training.m5_preference.ppo_trainer import compute_token_log_probs_and_entropy
@@ -206,7 +208,7 @@ class GRPOTrainer:
     def load_checkpoint(self, checkpoint_path: Union[str, Path]) -> None:
         """Load Actor state dict from checkpoint."""
         path = Path(checkpoint_path)
-        checkpoint = torch.load(path, map_location=self.device, weights_only=False)
+        checkpoint = load_checkpoint_safely(path, map_location=self.device)
         self.actor.load_state_dict(checkpoint["actor_state_dict"])
         if "optimizer_state_dict" in checkpoint:
             self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])

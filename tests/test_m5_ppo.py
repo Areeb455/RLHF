@@ -215,7 +215,7 @@ class TestM5PPO(unittest.TestCase):
             ref_model=ref_model,
             reward_model=reward_model,
             loss_fn=PPOLoss(clip_ratio=0.2, clip_value=0.2, vf_coef=0.5, entropy_coef=0.01),
-            actor_optimizer=torch.optim.AdamW(self.actor.parameters(), lr=1e-3),
+            actor_optimizer=torch.optim.AdamW(self.actor.parameters(), lr=1e-4),
             critic_optimizer=torch.optim.AdamW(self.critic.parameters(), lr=2e-3),
             device=device,
         )
@@ -229,6 +229,9 @@ class TestM5PPO(unittest.TestCase):
             attention_mask=pref_batch.chosen_attention_mask,
             prompt_lengths=pref_batch.prompt_lengths,
         )
+
+        # The batch used to be truncated to zero answer tokens, so nothing was being trained
+        self.assertGreater(rollout_batch.action_mask.sum().item(), 0)
 
         initial_metrics = trainer.train_step(rollout_batch)
 

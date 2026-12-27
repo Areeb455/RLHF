@@ -189,27 +189,24 @@ def create_app(
                     and jobs is not None
                     and jobs.active_job_id() is None
                 )
-            with mgr.read_context() as active_model:
-                model_version = mgr.model_version
-                result = await run_in_threadpool(
-                    orch.process_query,
-                    query=req.query,
-                    top_k=req.top_k,
-                    active_model=active_model,
-                    generator_fn=(
-                        generate_with_ollama
-                        if (
-                            isinstance(active_model, str)
-                            and (
-                                use_ollama_backend
-                                or active_model
-                                in {settings.DEFAULT_MODEL, settings.FALLBACK_MODEL}
-                                or active_model.startswith("rlhf-candidate-")
-                            )
-                        )
-                        else None
-                    ),
-                )
+
+            def run_query() -> tuple[int, dict[str, Any]]:
+                # Hold the read lock in the worker thread. Holding it on the event loop
+                # deadlocks the server as soon as a writer (rollback/promote) waits there.
+                with mgr.read_context() as active_model:
+                    use_ollama = isinstance(active_model, str) and (
+                        use_ollama_backend
+                        or active_model in {settings.DEFAULT_MODEL, settings.FALLBACK_MODEL}
+                        or active_model.startswith("rlhf-candidate-")
+                    )
+                    return mgr.model_version, orch.process_query(
+                        query=req.query,
+                        top_k=req.top_k,
+                        active_model=active_model,
+                        generator_fn=generate_with_ollama if use_ollama else None,
+                    )
+
+            model_version, result = await run_in_threadpool(run_query)
             if should_train:
                 learning_job_id, _ = submit_training_job()
             result["model_version"] = model_version
@@ -257,12 +254,13 @@ def create_app(
                 force=req.force,
             )
             if report.get("status") == "PROMOTED":
-                mgr.promote_candidate(
+                await run_in_threadpool(
+                    mgr.promote_candidate,
                     candidate_model=orch.active_model,
                     new_version=orch.model_version,
                 )
             elif report.get("status") == "ROLLED_BACK":
-                mgr.rollback_to_anchor()
+                await run_in_threadpool(mgr.rollback_to_anchor)
             return report
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e)) from e
@@ -285,7 +283,9 @@ def create_app(
                 detail="No trained candidate model is available to promote.",
             )
         try:
-            new_v = mgr.promote_candidate(candidate_model=cand, new_version=req.version)
+            new_v = await run_in_threadpool(
+                mgr.promote_candidate, candidate_model=cand, new_version=req.version
+            )
             orch.active_model = cand
             orch.model_version = new_v
             orch.semantic_cache.clear()
@@ -300,7 +300,7 @@ def create_app(
     @app.post("/models/rollback")
     async def rollback_model():
         try:
-            new_v = mgr.rollback_to_anchor()
+            new_v = await run_in_threadpool(mgr.rollback_to_anchor)
             orch.active_model = mgr.anchor_model
             orch.model_version = new_v
             orch.semantic_cache.clear()

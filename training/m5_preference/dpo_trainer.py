@@ -8,6 +8,8 @@ from typing import Optional, Union
 import torch
 import torch.nn as nn
 from loguru import logger
+
+from core.checkpoint import load_checkpoint_safely
 from torch.utils.data import DataLoader
 
 from training.m5_preference.dpo_loss import DPOLoss
@@ -266,7 +268,7 @@ class DPOTrainer:
     def load_checkpoint(self, checkpoint_path: Union[str, Path]) -> None:
         """Load state dict into policy model and optimizer."""
         path = Path(checkpoint_path)
-        checkpoint = torch.load(path, map_location=self.device, weights_only=False)
+        checkpoint = load_checkpoint_safely(path, map_location=self.device)
         self.model.load_state_dict(checkpoint["model_state_dict"])
         if "optimizer_state_dict" in checkpoint and checkpoint["optimizer_state_dict"]:
             self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])

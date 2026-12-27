@@ -527,6 +527,13 @@ class LLMJudge:
             mode="model",
         )
 
+    def _heuristic_twin(self) -> LLMJudge:
+        """Same settings without the model, so a dead backend cannot recurse forever."""
+        return LLMJudge(
+            weights=self.weights, len_tau=self.len_tau, len_lambda=self.len_lambda,
+            tie_margin=self.tie_margin, citation_verifier=self.citation_verifier,
+        )
+
     def evaluate_pair(
         self,
         prompt: str,
@@ -599,7 +606,7 @@ class LLMJudge:
             )
         except Exception as e:
             logger.warning(f"Pass 1 model invocation failed ({e}). Falling back to heuristic.")
-            return self.evaluate_pair(
+            return self._heuristic_twin().evaluate_pair(
                 prompt=prompt,
                 response_a=response_a,
                 response_b=response_b,
@@ -627,7 +634,7 @@ class LLMJudge:
             )
         except Exception as e:
             logger.warning(f"Pass 2 model invocation failed ({e}). Falling back to heuristic.")
-            return self.evaluate_pair(
+            return self._heuristic_twin().evaluate_pair(
                 prompt=prompt,
                 response_a=response_a,
                 response_b=response_b,

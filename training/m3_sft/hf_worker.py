@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -77,6 +78,15 @@ def _read_web_examples(corpus_path: Path) -> list[tuple[str, str]]:
                     )
                 )
     return examples
+
+
+def _mix_pairs(anchor: list, web: list) -> list:
+    """70/30 anchor/web mix. Each pool has its own counter so every record is used."""
+    anchor_cycle, web_cycle = itertools.cycle(anchor), itertools.cycle(web)
+    return [
+        next(anchor_cycle) if index % 10 < 7 else next(web_cycle)
+        for index in range(max(len(anchor), len(web)) * 10)
+    ]
 
 
 class HuggingFaceLoRAWorker:
@@ -203,12 +213,7 @@ class HuggingFaceLoRAWorker:
                 "labels": labels,
                 "attention_mask": attention_mask,
             }
-        anchor = _anchor_examples()
-        anchor = _anchor_examples()
-        pairs = [
-            (anchor[index % len(anchor)] if index % 10 < 7 else web[index % len(web)])
-            for index in range(max(len(anchor), len(web)) * 10)
-        ]
+        pairs = _mix_pairs(_anchor_examples(), web)
         dataset = CompletionDataset(pairs)
         model = AutoModelForCausalLM.from_pretrained(
             self.base_model,

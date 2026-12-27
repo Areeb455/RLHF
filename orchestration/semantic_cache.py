@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+import re
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
@@ -6,6 +7,14 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 import torch
 
 from retrieval.dense import SimpleHashEmbedder
+
+
+# Words that can change without changing the question. Negations are deliberately not here.
+_FILLER = {"a", "an", "the", "in", "on", "of", "for", "to", "at", "by", "is", "are", "please", "me"}
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"\w+", text.lower())) - _FILLER
 
 
 @dataclass
@@ -33,6 +42,8 @@ class SemanticCache:
         self.max_entries = int(max_entries)
         self.ttl_seconds = float(ttl_seconds) if ttl_seconds is not None else None
         self.embedder = embedder or SimpleHashEmbedder(dim=128)
+
+        self._lexical = isinstance(self.embedder, SimpleHashEmbedder)
 
         self._lock = threading.RLock()
         self.entries: List[SemanticCacheEntry] = []
@@ -80,7 +91,10 @@ class SemanticCache:
             best_idx = int(torch.argmax(similarities).item())
             best_sim = float(similarities[best_idx].item())
 
-            if best_sim >= self.similarity_threshold:
+            # The default embedder hashes characters, so "2023"/"2024" or "safe"/"unsafe" score
+            # above 0.95. Require the same words before serving someone else's answer.
+            same_words = not self._lexical or _words(query) == _words(self.entries[best_idx].query)
+            if best_sim >= self.similarity_threshold and same_words:
                 self.total_hits += 1
                 entry = self.entries[best_idx]
                 entry.hit_count += 1

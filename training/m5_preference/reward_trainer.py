@@ -8,6 +8,8 @@ from typing import Optional, Union
 
 import torch
 from loguru import logger
+
+from core.checkpoint import load_checkpoint_safely
 from torch.utils.data import DataLoader
 
 from training.m5_preference.reward_model import BradleyTerryLoss, RewardModel
@@ -215,7 +217,7 @@ class RewardTrainer:
     def load_checkpoint(self, checkpoint_path: Union[str, Path]) -> None:
         """Load state dict into reward model and optimizer."""
         path = Path(checkpoint_path)
-        checkpoint = torch.load(path, map_location=self.device, weights_only=False)
+        checkpoint = load_checkpoint_safely(path, map_location=self.device)
         self.model.load_state_dict(checkpoint["model_state_dict"])
         if "optimizer_state_dict" in checkpoint:
             self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])

@@ -10,6 +10,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 from loguru import logger
 
+from core.checkpoint import load_checkpoint_safely
+
 from training.m1_transformer.model import MiniGPT
 from training.m5_preference.critic import CriticModel
 from training.m5_preference.gae import (
@@ -302,7 +304,7 @@ class PPOTrainer:
     def load_checkpoint(self, checkpoint_path: Union[str, Path]) -> None:
         """Load Actor and Critic state dicts from checkpoint."""
         path = Path(checkpoint_path)
-        checkpoint = torch.load(path, map_location=self.device, weights_only=False)
+        checkpoint = load_checkpoint_safely(path, map_location=self.device)
         self.actor.load_state_dict(checkpoint["actor_state_dict"])
         self.critic.load_state_dict(checkpoint["critic_state_dict"])
         if "actor_optimizer_state_dict" in checkpoint:

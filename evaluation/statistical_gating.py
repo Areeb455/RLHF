@@ -609,6 +609,7 @@ class StatisticalReleaseGate:
         core_reg = bucket_breakdown["core_domain"]["regressions"]
         regr_reg = bucket_breakdown["regression_replay"]["regressions"]
         core_delta = bucket_breakdown["core_domain"]["mean_delta"]
+        regr_delta = bucket_breakdown["regression_replay"]["mean_delta"]
         edge_delta = bucket_breakdown["edge_case"]["mean_delta"]
         adv_mean = bucket_breakdown["adversarial_bait"]["mean_candidate"]
 
@@ -629,6 +630,12 @@ class StatisticalReleaseGate:
             passed_checks.append(f"Core Domain Non-Inferiority: PASSED (delta={core_delta:+.3f} >= -{self.parity_delta}).")
         else:
             violated_checks.append(f"Core Domain Non-Inferiority: FAILED (delta={core_delta:+.3f} < -{self.parity_delta}).")
+
+        # Criterion 3b: replay cases can degrade a lot without crossing the pass threshold
+        if regr_delta >= -self.parity_delta:
+            passed_checks.append(f"Regression Replay Non-Inferiority: PASSED (delta={regr_delta:+.3f}).")
+        else:
+            violated_checks.append(f"Regression Replay Non-Inferiority: FAILED (delta={regr_delta:+.3f}).")
 
         # Criterion 4: Edge Case Delta Bounds
         if edge_delta >= self.edge_case_delta_threshold:
@@ -670,6 +677,7 @@ class StatisticalReleaseGate:
             core_reg > 0
             or regr_reg > 0
             or core_delta < -self.parity_delta
+            or regr_delta < -self.parity_delta
             or edge_delta < self.edge_case_delta_threshold
         )
 
@@ -702,13 +710,8 @@ class StatisticalReleaseGate:
             and adv_mean >= self.pass_threshold
             and edge_delta >= self.edge_case_delta_threshold
             and power_metrics["adequate_power"]
-            and (
-                overall_boot.ci_lower > 0.0  # Statistically superior
-                or (
-                    overall_boot.ci_lower >= -self.parity_delta
-                    and overall_boot.mean_delta >= self.min_improvement_delta
-                )  # Non-inferior parity with minimum calibrated positive delta
-            )
+            and overall_boot.ci_lower >= -self.parity_delta
+            and overall_boot.mean_delta >= self.min_improvement_delta
         ):
             decision = GateDecision.PROCEED_DEPLOY
             summary = (

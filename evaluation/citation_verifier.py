@@ -298,6 +298,11 @@ class CitationVerifier:
         "hardly", "barely", "scarcely", "fails", "failed", "refused", "denies"
     }
 
+    def _has_negation(self, text: str) -> bool:
+        """Detect negation, including contractions that tokenize_words would split."""
+        expanded = re.sub(r"n['\u2019]t\b", " not", text.lower())
+        return any(t in self.NEGATION_MARKERS for t in self.tokenize_words(expanded))
+
     def check_entailment(self, claim: str, context: str) -> tuple[bool, float]:
         """Compute hybrid grounding entailment score S_ground between claim and context.
 
@@ -314,12 +319,7 @@ class CitationVerifier:
             return False, 0.0
 
         # Polarity & Negation contradiction detection
-        claim_has_neg = any(
-            t in self.NEGATION_MARKERS or t.endswith("n't") for t in claim_tokens
-        )
-        context_has_neg = any(
-            t in self.NEGATION_MARKERS or t.endswith("n't") for t in context_tokens
-        )
+        claim_has_neg = self._has_negation(claim)
 
         content_claim_tokens = [t for t in claim_tokens if t not in self.stopwords]
         if not content_claim_tokens:
@@ -331,6 +331,14 @@ class CitationVerifier:
             if any(self._tokens_match(t, c) for c in context_tokens)
         )
         c_lex = contained_hits / len(content_claim_tokens)
+
+        # Compare polarity with the context sentence the claim is about, not the whole document
+        context_has_neg = self._has_negation(
+            max(
+                re.split(r"(?<=[.!?])\s+|\n+", context),
+                key=lambda s: len(set(content_claim_tokens) & set(self.tokenize_words(s))),
+            )
+        )
 
         # Direct negation inversion penalty: If claim has opposite polarity and high lexical overlap, reject entailment
         if claim_has_neg != context_has_neg and c_lex >= 0.40:
@@ -381,7 +389,12 @@ class CitationVerifier:
                 clean_idx = re.sub(r"[\[\(\]\)]", "", idx).strip().lower()
                 for k, v in doc_map.items():
                     k_clean = re.sub(r"[\[\(\]\)]", "", str(k)).strip().lower()
-                    if clean_idx == k_clean or clean_idx in k_clean or k_clean in clean_idx:
+                    if clean_idx == k_clean:
+                        return v
+                    # Partial matches are for author names only: "17" must not match doc "1"
+                    if min(len(clean_idx), len(k_clean)) >= 4 and not clean_idx.isdigit() and not k_clean.isdigit() and (
+                        clean_idx in k_clean or k_clean in clean_idx
+                    ):
                         return v
             return ""
 

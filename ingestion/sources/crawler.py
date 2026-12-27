@@ -1,15 +1,19 @@
 """Trafilatura HTML DOM extractor and sitemap crawler for technical documentation."""
 
+import asyncio
 import re
 from typing import Optional
+from urllib.parse import urljoin
 import httpx
 from loguru import logger
 import trafilatura
 
 from core.schemas import ScrapedDocumentSchema
-from ingestion.sources.base import BaseIngestionSource, canonicalize_url
+from ingestion.sources.base import BaseIngestionSource, canonicalize_url, is_public_url
 
 USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+MAX_REDIRECTS = 5
+REDIRECT_CODES = {301, 302, 303, 307, 308}
 
 
 class TrafilaturaExtractor:
@@ -71,7 +75,7 @@ class SitemapCrawlerSource(BaseIngestionSource):
         urls = [query] if isinstance(query, str) else list(query)
 
         headers = {"User-Agent": USER_AGENT}
-        async with httpx.AsyncClient(timeout=self.timeout, headers=headers, follow_redirects=True) as client:
+        async with httpx.AsyncClient(timeout=self.timeout, headers=headers, follow_redirects=False) as client:
             for raw_url in urls[:max_results]:
                 canon_url = canonicalize_url(raw_url)
                 if not canon_url:
@@ -85,7 +89,17 @@ class SitemapCrawlerSource(BaseIngestionSource):
     async def fetch_single_url(self, client: httpx.AsyncClient, url: str) -> Optional[ScrapedDocumentSchema]:
         """Fetch and extract clean markdown from a single URL."""
         try:
-            resp = await client.get(url)
+            # Follow redirects by hand so that every hop passes the SSRF guard.
+            target = url
+            for _ in range(MAX_REDIRECTS + 1):
+                if not await asyncio.to_thread(is_public_url, target):
+                    logger.warning(f"Refusing to fetch non-public address '{target}'")
+                    return None
+                resp = await client.get(target)
+                location = resp.headers.get("location") if resp.status_code in REDIRECT_CODES else None
+                if not location:
+                    break
+                target = urljoin(target, location)
             if resp.status_code != 200:
                 logger.debug(f"HTTP {resp.status_code} fetching '{url}'")
                 return None

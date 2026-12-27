@@ -60,8 +60,11 @@ class PreferenceCollator:
         chosen_text = self.format_pair(sample.prompt, sample.chosen)
         rejected_text = self.format_pair(sample.prompt, sample.rejected)
 
-        toks_w = self.tokenizer.encode(chosen_text)
-        toks_l = self.tokenizer.encode(rejected_text)
+        # Drop the oldest prompt tokens first: cutting the end removes the completion, which
+        # leaves DPO with zero gradient and identical chosen/rejected inputs.
+        excess = self._prompt_tokens(sample.prompt) - self.prompt_prefix_length(sample.prompt)
+        toks_w = self.tokenizer.encode(chosen_text)[excess:]
+        toks_l = self.tokenizer.encode(rejected_text)[excess:]
 
         # Truncate if sequence exceeds max_seq_len
         if len(toks_w) > self.max_seq_len:
@@ -81,12 +84,16 @@ class PreferenceCollator:
         return chosen_ids, chosen_mask, rejected_ids, rejected_mask
 
     def prompt_prefix_length(self, prompt: str) -> int:
+        """Prompt tokens kept after truncation; at least half the window is left for the answer."""
+        return min(self._prompt_tokens(prompt), max(1, self.max_seq_len // 2))
+
+    def _prompt_tokens(self, prompt: str) -> int:
         """Calculate token length of prompt prefix in ChatML format."""
         prompt_prefix = (
             f"{ChatMLFormatter.START_TAG}user\n{prompt.strip()}{ChatMLFormatter.END_TAG}\n"
             f"{ChatMLFormatter.START_TAG}assistant\n"
         )
-        return min(len(self.tokenizer.encode(prompt_prefix)), self.max_seq_len)
+        return len(self.tokenizer.encode(prompt_prefix))
 
     def __call__(self, batch: list[PreferenceSample]) -> PreferenceBatch:
         """Collate a list of PreferenceSample instances into a PreferenceBatch."""
